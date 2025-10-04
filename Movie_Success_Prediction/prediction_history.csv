@@ -1,2 +1,5 @@
 timestamp,budget,runtime,release_year,genres,language,production_company,lead_actor_1,director,num_screens,marketing_spend,vote_average,vote_count,popularity,is_sequel,predicted_revenue
 2025-09-29 12:34:00,20000000,120,2024,Action,en,,,,1000,5000000,7.0,1000,50.0,No,1588408955.4702606
+2025-10-03 09:17:05,20000000,120,2024,Action,en,,Akshay Kumar ,Rohit Shetty ,1000,5000000,7.0,1000,50.0,No,1588408955.4702606
+2025-10-03 09:22:22,26000000,128,2026,Action|Romance|Drama|Animation,hi,,Akshay Kumar ,Rohit Shetty ,1200,5400000,8.0,1000,50.0,No,1710023121.6739197
+2025-10-03 09:24:10,30000000,128,2026,Action|Romance|Drama|Animation,hi,,Akshay Kumar ,Rohit Shetty ,1200,5400000,8.0,1000,50.0,No,1716195607.3694305

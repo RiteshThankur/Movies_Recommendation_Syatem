@@ -4,14 +4,12 @@ import sys
 import json
 import subprocess
 from datetime import datetime
-
 import streamlit as st
 import pandas as pd
 import numpy as np
+import plotly.express as px  
 
-# ----------------------------
 # Project root discovery & path
-# ----------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def find_project_root(start_path=HERE, marker_dirs=("src", "data")):
@@ -27,7 +25,7 @@ def find_project_root(start_path=HERE, marker_dirs=("src", "data")):
     # fallback
     return os.path.abspath(os.path.join(HERE, "..", ".."))
 
-# -------------------- Fix for 'No module named src' --------------------
+# Fix for 'No module named src'
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT) 
@@ -36,7 +34,6 @@ if PROJECT_ROOT not in sys.path:
 try:
     from src.utils import load_model, read_csv, save_json, save_model
 except Exception as e:
-    # If import fails, still run app but show helpful message later.
     load_model = None
     read_csv = None
     save_json = None
@@ -44,17 +41,12 @@ except Exception as e:
     IMPORT_ERROR = str(e)
 else:
     IMPORT_ERROR = None
-
-# ----------------------------
 # Model discovery helpers
-# ----------------------------
 def find_model_file():
-    # Check env var first
     env_path = os.environ.get("BEST_MODEL_PATH") or os.environ.get("MODEL_PATH")
     candidates = []
     if env_path:
         candidates.append(env_path)
-    # Common candidate locations relative to project root
     candidates += [
         os.path.join(PROJECT_ROOT, "models", "best_model.pkl"),
         os.path.join(PROJECT_ROOT, "..", "models", "best_model.pkl"),
@@ -78,19 +70,16 @@ def load_feature_columns(model_dir):
         except Exception:
             return None
     return None
-
-# ----------------------------
 # Streamlit UI
-# ----------------------------
 st.set_page_config(page_title="🎬 Movie Success Predictor", layout="wide")
 st.title("🎬 Movie Success Predictor")
 st.write("Enter movie metadata to predict expected box-office revenue.")
 
 # Sidebar: info + developer name
 with st.sidebar:
-    st.header("ℹ️ Info")
+    st.header("Info")
     st.write("This app predicts box-office revenue using a trained model saved as `best_model.pkl`.")
-    st.markdown("**Developer:**By Developer")
+    st.markdown("**Developer:** By Developer")
     st.markdown("---")
     st.write("Paths detected:")
     st.write(f"- Project root: `{PROJECT_ROOT}`")
@@ -99,7 +88,7 @@ with st.sidebar:
     st.markdown("---")
     st.write("If model is missing, train it using your training script or use the 'Train model' button (runs local training).")
 
-# Input form (wide)
+# Input form
 with st.form("movie_form", clear_on_submit=False):
     st.subheader("Movie Metadata")
     col1, col2, col3 = st.columns(3)
@@ -126,7 +115,6 @@ with st.form("movie_form", clear_on_submit=False):
 
     submit = st.form_submit_button("🔮 Predict")
 
-# If import failed at top, show message
 if IMPORT_ERROR:
     st.error(f"Import error: {IMPORT_ERROR}. Make sure `src` package exists and src/utils.py is available in project root.")
     st.stop()
@@ -136,26 +124,20 @@ detected_model = find_model_file()
 MODEL_PATH = detected_model or os.path.join(PROJECT_ROOT, "models", "best_model.pkl")
 MODEL_DIR = os.path.dirname(MODEL_PATH)
 
-
-
 # If user clicked Predict
 if submit:
-    # check model file exists
     if not os.path.exists(MODEL_PATH):
-        st.error(f"Could not load model: Model file not found: {MODEL_PATH}. Train model first (use Train button or run training script).")
+        st.error(f"Could not load model: Model file not found: {MODEL_PATH}. Train model first.")
         st.stop()
 
-    # load model
     try:
         model = load_model(MODEL_PATH)
     except Exception as e:
-        st.error(f"Failed to load model from {MODEL_PATH}: {e}")
+        st.error(f"Failed to load model: {e}")
         st.stop()
 
-    # Try load feature columns if saved
     feature_columns = load_feature_columns(MODEL_DIR)
 
-    # build feature dict (all numeric)
     data = {
         "budget": float(budget),
         "log_budget": float(np.log1p(budget)),
@@ -174,50 +156,40 @@ if submit:
         "language_freq": 0,
     }
 
-    # one-hot encode genres (as expected during training)
     for g in ["Action","Drama","Comedy","Romance","Thriller","Sci-Fi","Horror","Animation","Adventure"]:
         data[f"genre_{g}"] = 1 if g in genres else 0
 
-    # language one-hot example (if model trained with these)
     for lang in ["en","hi","fr","es","other"]:
         data[f"lang_{lang}"] = 1 if language == lang else 0
 
-    # create dataframe
     X = pd.DataFrame([data])
 
-    # Align features: prefer saved feature_columns if present
     if feature_columns:
         missing = [c for c in feature_columns if c not in X.columns]
         for c in missing:
             X[c] = 0
         X = X[feature_columns]
     else:
-        # try to infer columns from pipeline if available
         model_cols = None
         try:
-            # pipeline may have feature_names_in_ or final estimator may have
             if hasattr(model, "feature_names_in_"):
                 model_cols = list(model.feature_names_in_)
             elif hasattr(model, "named_steps"):
-                # try to extract from scaler or final estimator
                 for step in model.named_steps.values():
                     if hasattr(step, "feature_names_in_"):
                         model_cols = list(step.feature_names_in_)
                         break
         except Exception:
             model_cols = None
-
         if model_cols:
             for c in model_cols:
                 if c not in X.columns:
                     X[c] = 0
             X = X[model_cols]
         else:
-            # fallback: ensure all numeric columns only and order stable
             X = X.select_dtypes(include=[np.number])
             X = X.reindex(sorted(X.columns), axis=1)
 
-    # final safety: ensure no object dtype
     for col in X.columns:
         if X[col].dtype == object:
             try:
@@ -225,7 +197,6 @@ if submit:
             except Exception:
                 X[col] = 0
 
-    # Predict
     try:
         preds = model.predict(X)
         predicted_revenue = float(preds[0])
@@ -233,9 +204,8 @@ if submit:
         st.error(f"Prediction failed: {e}")
         st.stop()
 
-    st.success(f"💵 Predicted Revenue: **${predicted_revenue:,.0f}**")
+    st.success(f"Predicted Revenue: **${predicted_revenue:,.0f}**")
 
-    # Save prediction history to project root /prediction_history.csv
     history_file = os.path.join(PROJECT_ROOT, "prediction_history.csv")
     rec = {
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -260,14 +230,88 @@ if submit:
         df_rec.to_csv(history_file, mode='a', header=False, index=False)
     else:
         df_rec.to_csv(history_file, index=False)
-
-# Show last 10 predictions
+#Beautiful Dashboard Section
 st.markdown("---")
-st.subheader("📈 Recent predictions")
+st.subheader("Movie Prediction Dashboard")
+
 history_file = os.path.join(PROJECT_ROOT, "prediction_history.csv")
+
 if os.path.exists(history_file):
     df_history = pd.read_csv(history_file)
+
+    # Show last 10 predictions
     st.dataframe(df_history.tail(10))
-    st.download_button("⬇️ Download history", df_history.to_csv(index=False), "prediction_history.csv")
+
+    st.download_button("Download full history", df_history.to_csv(index=False), "prediction_history.csv")
+
+    # KPIs
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric(" Latest Prediction", f"${df_history['predicted_revenue'].iloc[-1]:,.0f}")
+    with col2:
+        st.metric(" Avg Revenue", f"${df_history['predicted_revenue'].mean():,.0f}")
+    with col3:
+        st.metric(" Max Revenue", f"${df_history['predicted_revenue'].max():,.0f}")
+
+    st.markdown("### Interactive Visualizations")
+
+    row1_col1, row1_col2 = st.columns(2)
+    row2_col1, row2_col2 = st.columns(2)
+
+    # Line chart
+    if "timestamp" in df_history.columns:
+        df_history["timestamp"] = pd.to_datetime(df_history["timestamp"])
+        fig_line = px.line(
+            df_history, x="timestamp", y="predicted_revenue",
+            markers=True, title="Revenue Trend Over Time", template="plotly_dark"
+        )
+        row1_col1.plotly_chart(fig_line, use_container_width=True)
+
+    # Scatter chart
+    fig_scatter = px.scatter(
+        df_history, x="budget", y="predicted_revenue",
+        size="marketing_spend",
+        color="language" if "language" in df_history.columns else None,
+        hover_data=["release_year", "genres"],
+        title="Budget vs Predicted Revenue (Bubble = Marketing Spend)",
+        template="plotly_white"
+    )
+    row1_col2.plotly_chart(fig_scatter, use_container_width=True)
+
+    # Donut chart
+    if "language" in df_history.columns:
+        lang_revenue = df_history.groupby("language")["predicted_revenue"].sum().reset_index()
+        fig_donut = px.pie(
+            lang_revenue, names="language", values="predicted_revenue",
+            hole=0.5, title="Revenue Share by Language", template="seaborn"
+        )
+        row2_col1.plotly_chart(fig_donut, use_container_width=True)
+
+    # Genre bar chart
+    if "genres" in df_history.columns:
+        genre_revenue = (
+            df_history.assign(genres=df_history["genres"].str.split("|"))
+            .explode("genres")
+            .groupby("genres")["predicted_revenue"]
+            .mean()
+            .reset_index()
+            .sort_values("predicted_revenue", ascending=False)
+        )
+        fig_genres = px.bar(
+            genre_revenue, x="genres", y="predicted_revenue",
+            color="predicted_revenue", text_auto=".2s",
+            title="Average Predicted Revenue by Genre", template="ggplot2"
+        )
+        row2_col2.plotly_chart(fig_genres, use_container_width=True)
+
+    # Histogram + box
+    st.markdown("### 🔍 Deep Dive")
+    fig_hist = px.histogram(
+        df_history, x="predicted_revenue", nbins=20,
+        title="Distribution of Predicted Revenues",
+        template="plotly_dark", marginal="box"
+    )
+    st.plotly_chart(fig_hist, use_container_width=True)
+
 else:
     st.info("No predictions yet (prediction_history.csv missing).")

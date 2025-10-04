@@ -7,4 +7,4 @@ setup(
     install_requires=[
         "pandas", "numpy", "scikit-learn", "xgboost", "joblib"
     ],
-)
+)  
